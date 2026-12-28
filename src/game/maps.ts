@@ -241,7 +241,7 @@ export const MAPS: MapDef[] = [
     }),
     look: {
       skyTop: '#0a1734', skyLow: '#4f6d8c', sun: '#b9cdf2', sunDir: [-0.45, 0.5, -0.6], sunPower: 2.3,
-      hemi: '#7f9cc8', hemiGround: '#4a566c', hemiPower: 0.9, fog: 0.00062,
+      hemi: '#7f9cc8', hemiGround: '#4a566c', hemiPower: 1.62, fog: 0.00062,
       ground: ['#c3cfdd', '#e4ebf3', '#cfdae8', '#5e636d'], water: '#183550', tree: '#3a4a40',
       roof: ['#6f3b34', '#55585f', '#4a5a6c', '#7a5a44'], stars: 1, snow: true, trees: 8000, clouds: 0.42, exposure: 0.85,
     },
