@@ -18,6 +18,17 @@ Ardından http://localhost:5173 adresini açın. Node 22 ve WebGL 2 destekli bir
 | `npm run preview` | Derlenen sürümü sunar |
 | `npm test` | Simülasyon testleri |
 
+## İkili Kol (oyun)
+
+Depodaki ikinci sayfa, iki İHA'nın takım uçuşunu öğreten bir oyundur: `npm run dev` sonrası http://localhost:5173/oyun.html. Üs yalnız lider İHA ile konuşur; oyuncu lideri uçurur ve görevleri 2. İHA'ya aktarır.
+
+- **Emirler (1–7):** kola gir, bölgeyi tara, ara ve kurtar, yardım at, dalış, koru, ikmal.
+- **Bağ:** mesafe, arazi ve parazit bağı zayıflatır. Bağ yokken emir sırada bekler, 2. İHA son görevini otonom sürdürür.
+- **Haritalar:** Fay Vadisi, Mavi Takımadalar, Kızıl Kanyon, Kutup Geçidi ve her birinde sonsuz *Serbest devriye*.
+- **Klavye:** `WASD`/oklar uçuş, `Shift` hız, `Tab` hedef, `M` taktik harita, `C` kamera, `P` otomatik pilot, `Esc` duraklat. Telefonda ekran çubuğu ve düğmeler çıkar.
+
+Kod `src/game` altındadır: `maps.ts` haritalar ve görevler, `sim.ts` grafikten bağımsız oyun mantığı, `view.ts` sahne, `ui.ts` arayüz. Uçuş ve bağ değerleri oynanış için basitleştirilmiştir.
+
 ## Kullanım
 
 - **Araç seçme:** sahnede, radarda, uçuş şeritlerinde ya da olay akışında tıklayın.

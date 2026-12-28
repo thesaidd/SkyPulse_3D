@@ -6,5 +6,8 @@ export default defineConfig({
   base: './',
   plugins: [react(), tailwindcss()],
   server: { host: true, port: 5173 },
-  build: { chunkSizeWarningLimit: 1200 },
+  build: {
+    chunkSizeWarningLimit: 1200,
+    rollupOptions: { input: { simulasyon: 'index.html', oyun: 'oyun.html' } },
+  },
 });
