@@ -28,7 +28,11 @@ export const JAM_R = 520;
 export const MARK_R = 380;
 export const LINK_MIN = 0.12;
 export const PACKS = 4;
+/** 2. İHA'nın kendi kararıyla ikmale döndüğü pil yüzdesi. */
+export const LOW_BATTERY = 18;
 
+/** Dönüş ivmesi; küçük haritaya sığması için gerçeğin yaklaşık iki katı. */
+const TURN_G = 25;
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const flat = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -44,6 +48,9 @@ export class Game {
   respawn = 0;
   spares: number;
   packs = PACKS;
+  battery = 100;
+  /** Pil yüzünden yarım kalan iş; ikmalden sonra kaldığı yerden sürer. */
+  private paused: { mode: Command; order: Order | null; route: { x: number; z: number }[] } | null = null;
   mode: Command = 'form';
   formation: Formation = 'kanat';
   order: Order | null = null;
@@ -204,6 +211,7 @@ export class Game {
     this.mode = o.cmd;
     this.route = [];
     this.legTime = 0;
+    this.paused = null;
     if (o.cmd === 'scan') this.route = this.lanes(o);
     if (o.cmd === 'sar') this.route = this.spiral(o);
     const ack: Record<Command, string> = {
@@ -261,10 +269,16 @@ export class Game {
     this.warned.wall = edge;
     const agl = c.y - this.ground(c.x, c.z);
     if (c.y > 430) climb = Math.min(climb, -0.2);
-    c.speed += ((i.boost ? 98 : 58) - c.speed) * Math.min(1, dt * 1.6);
-    c.bank += (turn * 0.95 - c.bank) * Math.min(1, dt * 4);
-    c.pitch += (climb * 0.55 - c.pitch) * Math.min(1, dt * 3);
-    c.hdg = wrap(c.hdg + c.bank * 1.05 * dt);
+    // Yatış ve yunuslama gövdenin ataletiyle gecikir; dönüş hızı yatış açısından doğar.
+    c.bank += clamp(turn * 1.06 - c.bank, -0.62, 0.62) * Math.min(1, dt * 3.4);
+    c.pitch += (climb * 0.46 - c.pitch) * Math.min(1, dt * 2.2);
+    c.hdg = wrap(c.hdg + (TURN_G * Math.tan(c.bank) / Math.max(38, c.speed)) * dt);
+    // Tırmanış ve sert dönüş hız yer, dalış hız kazandırır.
+    const load = 1 / Math.cos(c.bank) - 1;
+    c.speed += ((i.boost ? 98 : 60) - c.speed) * dt * 0.75 - (15 * Math.sin(c.pitch) + 4 * load) * dt;
+    const g = this.gustAt(c, 0);
+    c.bank += g * 0.55 * dt;
+    c.pitch += this.gustAt(c, 40) * 0.3 * dt;
     this.advance(c, dt);
     if (agl < 14) {
       c.y = Math.max(c.y, this.ground(c.x, c.z) + 13);
@@ -273,10 +287,17 @@ export class Game {
     }
   }
 
+  /** Türbülans: yere ve sırtlara yaklaştıkça artar. */
+  private gustAt(c: Craft, phase: number): number {
+    const t = this.time + phase;
+    const n = Math.sin(t * 1.9) * 0.5 + Math.sin(t * 4.3 + 1) * 0.35 + Math.sin(t * 7.7 + 2) * 0.25;
+    return n * this.map.gust * (0.35 + 0.65 * Math.exp(-(c.y - this.ground(c.x, c.z)) / 110));
+  }
+
   private advance(c: Craft, dt: number): void {
     const h = Math.cos(c.pitch) * c.speed * dt;
-    c.x += Math.sin(c.hdg) * h;
-    c.z -= Math.cos(c.hdg) * h;
+    c.x += Math.sin(c.hdg) * h + this.map.wind[0] * dt;
+    c.z += -Math.cos(c.hdg) * h + this.map.wind[1] * dt;
     c.y += Math.sin(c.pitch) * c.speed * dt;
   }
 
@@ -317,8 +338,8 @@ export class Game {
       if (t.kind === 'radar' && !t.done && flat(c, t) < RADAR_R + 75 && Math.cos(want - bearing(c, t)) > 0) want = orbit(t, RADAR_R + 70);
     }
     let floor = 0;
-    for (const k of [0, 80, 170]) floor = Math.max(floor, this.ground(c.x + Math.sin(c.hdg) * k, c.z - Math.cos(c.hdg) * k));
-    return { turn: clamp(wrap(want - c.hdg) * 1.6, -1, 1), climb: clamp((floor + 80 - c.y) / 50, -0.8, 1), boost: flat(c, goal) > r + 260 };
+    for (const k of [0, 80, 170, 260]) floor = Math.max(floor, this.ground(c.x + Math.sin(c.hdg) * k, c.z - Math.cos(c.hdg) * k));
+    return { turn: clamp(wrap(want - c.hdg) * 1.6, -1, 1), climb: clamp((floor + 85 - c.y) / 45, -0.8, 1), boost: flat(c, goal) > r + 260 };
   }
 
   private updateLinks(dt: number): void {
@@ -355,6 +376,8 @@ export class Game {
         this.wingAlive = true;
         this.wing = { x: this.base.x, y: this.base.y + 20, z: this.base.z, hdg: bearing(this.base, this.leader), pitch: 0.3, bank: 0, speed: 90, hp: 100 };
         this.packs = PACKS;
+        this.battery = 100;
+        this.paused = null;
         this.mode = 'form';
         this.emit({ type: 'spawn', at: { ...this.wing } });
         this.say('us', 'Yeni 2. İHA havada. Lider, kontrol sende.');
@@ -365,6 +388,15 @@ export class Game {
     const l = this.leader;
     const cruise = (x: number, z: number, agl: number, speed: number) => this.steer(w, x, this.ground(x, z) + agl, z, speed, dt);
     const back = (text: string) => { this.mode = 'form'; this.order = null; this.say('kanat', text); };
+
+    this.battery = Math.max(0, this.battery - dt * 0.5 * (0.4 + (0.6 * w.speed) / 80));
+    if (this.battery < LOW_BATTERY && this.mode !== 'base' && this.mode !== 'dive') {
+      this.paused = this.mode === 'form' ? null : { mode: this.mode, order: this.order, route: [...this.route] };
+      this.mode = 'base';
+      this.order = null;
+      this.say('kanat', `Pil yüzde ${LOW_BATTERY}. Kendi kararımla ikmale dönüyorum.`);
+    }
+    if (this.battery <= 0) w.hp = 0;
 
     switch (this.mode) {
       case 'form': {
@@ -445,7 +477,15 @@ export class Game {
         this.steer(w, this.base.x, this.base.y + 30, this.base.z, d < 200 ? 60 : 118, dt);
         if (d < 45) {
           this.packs = PACKS;
+          this.battery = 100;
           w.hp = 100;
+          if (this.paused) {
+            ({ mode: this.mode, order: this.order, route: this.route } = this.paused);
+            this.paused = null;
+            this.legTime = 0;
+            this.say('kanat', 'Pil dolu. Yarım kalan göreve dönüyorum.');
+            break;
+          }
           if (this.pendingAid().length) { this.mode = 'aid'; this.order = null; this.say('kanat', 'İkmal tamam, yardıma devam.'); }
           else back('İkmal tamam, geliyorum.');
         }

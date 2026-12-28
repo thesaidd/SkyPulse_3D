@@ -24,10 +24,11 @@ Depodaki ikinci sayfa, iki İHA'nın takım uçuşunu öğreten bir oyundur: `np
 
 - **Emirler (1–7):** kola gir, bölgeyi tara, ara ve kurtar, yardım at, dalış, koru, ikmal.
 - **Bağ:** mesafe, arazi ve parazit bağı zayıflatır. Bağ yokken emir sırada bekler, 2. İHA son görevini otonom sürdürür.
+- **Uçuş:** yatarak dönülür; tırmanış hız yer, alçalış kazandırır, rüzgâr sürükler. 2. İHA'nın pili azalınca kendi kararıyla ikmale gider ve işine döner.
 - **Haritalar:** Fay Vadisi, Mavi Takımadalar, Kızıl Kanyon, Kutup Geçidi ve her birinde sonsuz *Serbest devriye*.
-- **Klavye:** `WASD`/oklar uçuş, `Shift` hız, `Tab` hedef, `M` taktik harita, `C` kamera, `P` otomatik pilot, `Esc` duraklat. Telefonda ekran çubuğu ve düğmeler çıkar.
+- **Klavye:** `WASD`/oklar uçuş, `Shift` hız, `Tab` hedef, `M` taktik harita, `C` kamera (takip, burun, 2. İHA, yüksek), `P` otomatik pilot, `Esc` duraklat. Telefonda ekran çubuğu ve düğmeler çıkar.
 
-Kod `src/game` altındadır: `maps.ts` haritalar ve görevler, `sim.ts` grafikten bağımsız oyun mantığı, `view.ts` sahne, `ui.ts` arayüz. Uçuş ve bağ değerleri oynanış için basitleştirilmiştir.
+Kod `src/game` altındadır: `maps.ts` haritalar ve görevler, `sim.ts` grafikten bağımsız oyun mantığı, `layout.ts` yol/orman/kasaba yerleşimi, `world.ts` arazi, su, gökyüzü ve bitki örtüsü, `textures.ts` üretilen dokular, `aircraft.ts` İHA modelleri, `view.ts` sahne ve kamera, `ui.ts` arayüz. Görseller kodla üretilir; yalnız harita kartlarındaki resimler (`public/oyun`) oyundan alınmış ekran görüntüsüdür. Uçuş ve bağ değerleri oynanış için basitleştirilmiştir.
 
 ## Kullanım
 

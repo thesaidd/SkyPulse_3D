@@ -48,6 +48,42 @@ describe('ikili kol oyunu', () => {
     expect(g.mode).toBe('scan');
   });
 
+  it('pili azalan 2. İHA kendi kararıyla ikmale gider, sonra işine döner', () => {
+    const g = new Game(MAPS[0], false, seeded(4));
+    g.autopilot = true;
+    for (let i = 0; i < 60; i++) g.step(1 / 60, idle);
+    g.command('scan');
+    for (let i = 0; i < 240; i++) g.step(1 / 60, idle);
+    expect(g.mode).toBe('scan');
+    const left = g.cells.filter((c) => !c.done).length;
+    g.battery = 17;
+    g.step(1 / 60, idle);
+    expect(g.mode).toBe('base');
+    for (let i = 0; i < 60 * 90 && g.mode === 'base'; i++) g.step(1 / 60, idle);
+    expect(g.mode).toBe('scan');
+    expect(g.battery).toBeGreaterThan(95);
+    expect(g.cells.filter((c) => !c.done).length).toBeLessThanOrEqual(left);
+  });
+
+  it('pil biterse 2. İHA kaybedilir', () => {
+    const g = new Game(MAPS[0], false, seeded(4));
+    g.step(1 / 60, idle);
+    g.battery = 0.001;
+    for (let i = 0; i < 30; i++) g.step(1 / 60, idle);
+    expect(g.wingAlive).toBe(false);
+  });
+
+  it('tırmanış hız kaybettirir, alçalış kazandırır', () => {
+    const speed = (climb: number) => {
+      const g = new Game(MAPS[1], false, seeded(2));
+      g.leader.y = 180;
+      for (let i = 0; i < 150; i++) g.step(1 / 60, { turn: 0, climb, boost: false });
+      return g.leader.speed;
+    };
+    expect(speed(1)).toBeLessThan(speed(0) - 2);
+    expect(speed(-1)).toBeGreaterThan(speed(0) + 2);
+  });
+
   it('haritadan seçilen nokta yalnız bir emir için geçerlidir', () => {
     const g = new Game(MAPS[0], false, seeded(1));
     for (let i = 0; i < 120; i++) g.step(1 / 60, idle);

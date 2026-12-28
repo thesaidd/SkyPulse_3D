@@ -14,13 +14,15 @@ export interface Look {
   skyTop: string; skyLow: string; sun: string; sunDir: [number, number, number]; sunPower: number;
   hemi: string; hemiGround: string; hemiPower: number; fog: number;
   ground: [string, string, string, string]; water: string; tree: string; roof: string[];
-  stars: number; snow: boolean; trees: number;
+  stars: number; snow: boolean; trees: number; clouds: number; exposure: number;
 }
 
 export interface MapDef {
   id: string; name: string; region: string; blurb: string; lesson: string;
   par: number; spares: number; linkRange: number;
   base: [number, number]; flats: Flat[]; look: Look;
+  /** Rüzgâr (x, z) m/sn ve türbülans şiddeti 0..1. */
+  wind: [number, number]; gust: number;
   height(x: number, z: number): number;
   objectives: ObjectiveDef[];
   quiz: { q: string; a: string[]; ok: number; why: string };
@@ -35,13 +37,39 @@ const hash = (x: number, z: number) => {
 const noise = (x: number, z: number) => {
   const ix = Math.floor(x), iz = Math.floor(z);
   let u = x - ix, v = z - iz;
-  u = u * u * (3 - 2 * u);
-  v = v * v * (3 - 2 * v);
+  u = u * u * u * (u * (u * 6 - 15) + 10);
+  v = v * v * v * (v * (v * 6 - 15) + 10);
   const a = hash(ix, iz), b = hash(ix + 1, iz), c = hash(ix, iz + 1), d = hash(ix + 1, iz + 1);
   return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
 };
-const fbm = (x: number, z: number) =>
-  noise(x, z) * 0.55 + noise(x * 2.1 + 9, z * 2.1) * 0.28 + noise(x * 4.3, z * 4.3 + 5) * 0.17;
+/** Her oktavda döndürülen katmanlı gürültü; ızgara izi bırakmaz. */
+export const fbm = (x: number, z: number) => {
+  let sum = 0, amp = 0.5;
+  for (let i = 0; i < 5; i++) {
+    sum += noise(x, z) * amp;
+    const nx = x * 1.62 + z * 1.22 + 3.7;
+    z = z * 1.62 - x * 1.22 + 1.9;
+    x = nx;
+    amp *= 0.5;
+  }
+  return sum / 0.96875;
+};
+/** Keskin sırtlı, aşınmış dağ biçimi (0..1). */
+const ridged = (x: number, z: number) => {
+  const wx = x + (noise(x * 0.9 + 5, z * 0.9) - 0.5) * 0.7, wz = z + (noise(x * 0.9, z * 0.9 + 8) - 0.5) * 0.7;
+  x = wx; z = wz;
+  let sum = 0, amp = 0.5, prev = 1;
+  for (let i = 0; i < 5; i++) {
+    const n = 1 - Math.abs(noise(x, z) * 2 - 1);
+    sum += n * n * amp * prev;
+    prev = 0.35 + n * 0.65;
+    const nx = x * 1.7 + z * 1.15 + 1.3;
+    z = z * 1.7 - x * 1.15 + 4.1;
+    x = nx;
+    amp *= 0.5;
+  }
+  return sum;
+};
 export const smooth = (a: number, b: number, v: number) => {
   const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
   return t * t * (3 - 2 * t);
@@ -58,6 +86,13 @@ function withFlats(flats: Flat[], h: (x: number, z: number) => number) {
     return y;
   };
 }
+
+const riverX = (z: number) => 110 * Math.sin(z / 260) - 40;
+/** Nehir yatağı en son oyulur; kasabanın ve üssün yanından da kesintisiz akar. */
+const withRiver = (h: (x: number, z: number) => number) => (x: number, z: number) => {
+  const c = smooth(13, 46, Math.abs(x - riverX(z)) + 7 * Math.sin(z / 47) + 3 * Math.sin(z / 19));
+  return c < 1 ? h(x, z) * c - 6.5 * (1 - c) : h(x, z);
+};
 
 const valleyFlats: Flat[] = [
   { x: -120, z: 760, r: 120, h: 14 },
@@ -88,20 +123,19 @@ const arcticFlats: Flat[] = [
 
 export const MAPS: MapDef[] = [
   {
-    id: 'vadi', name: 'Fay Vadisi', region: 'Deprem bölgesi, sabah',
+    id: 'vadi', wind: [3, 1.5], gust: 0.35, name: 'Fay Vadisi', region: 'Deprem bölgesi, sabah',
     blurb: 'Yollar kapalı, vadide kayıplar var. Takım uçuşunu burada öğrenirsin.',
     lesson: 'Haberleşme zinciri', par: 210, spares: 1, linkRange: 900,
     base: [-120, 760], flats: valleyFlats,
-    height: withFlats(valleyFlats, (x, z) => {
-      const river = 110 * Math.sin(z / 260) - 40;
-      const d = Math.abs(x - river);
-      return -7 + smooth(16, 60, d) * 17 + smooth(120, 760, d) * (40 + fbm(x / 210, z / 210) * 230) + fbm(x / 90, z / 90) * 10;
-    }),
+    height: withRiver(withFlats(valleyFlats, (x, z) => {
+      const d = Math.abs(x - riverX(z));
+      return -7 + smooth(16, 60, d) * 17 + smooth(110, 820, d) * (24 + ridged(x / 430, z / 430) * 390) + fbm(x / 120, z / 120) * 14;
+    })),
     look: {
-      skyTop: '#2f7fc4', skyLow: '#ffe2b8', sun: '#fff0cf', sunDir: [-0.6, 0.55, 0.5], sunPower: 2.9,
-      hemi: '#cfe8ff', hemiGround: '#6d7a45', hemiPower: 1.5, fog: 0.00072,
-      ground: ['#c9b27a', '#7fae4b', '#4f8a45', '#a59a86'], water: '#2a8fa8', tree: '#2f6b3a',
-      roof: ['#d2603a', '#b9472f', '#e0a05a', '#d8d2c4'], stars: 0, snow: false, trees: 1500,
+      skyTop: '#2b62a8', skyLow: '#c9d8e2', sun: '#fff0d8', sunDir: [-0.62, 0.5, 0.5], sunPower: 4.2,
+      hemi: '#b9d2ee', hemiGround: '#5a5c40', hemiPower: 1.0, fog: 0.00042,
+      ground: ['#b3a27c', '#66743f', '#3d4b29', '#7f7a72'], water: '#1c3a34', tree: '#4c5f33',
+      roof: ['#a65238', '#8f4632', '#b0694a', '#94573f'], stars: 0, snow: false, trees: 15000, clouds: 0.5, exposure: 0.72,
     },
     objectives: [
       { type: 'scan', title: 'Kasabayı tara', x: 190, z: 60, r: 200,
@@ -120,7 +154,7 @@ export const MAPS: MapDef[] = [
     },
   },
   {
-    id: 'ada', name: 'Mavi Takımadalar', region: 'Açık deniz, gün batımı',
+    id: 'ada', wind: [-6, 2.5], gust: 0.45, name: 'Mavi Takımadalar', region: 'Açık deniz, gün batımı',
     blurb: 'Fırtına tekneleri dağıttı. Bir ada üstünden yayılan parazit veri bağını bozuyor.',
     lesson: 'Menzil ve parazit', par: 220, spares: 2, linkRange: 820,
     base: [-620, 620], flats: islandFlats,
@@ -136,10 +170,10 @@ export const MAPS: MapDef[] = [
       return y;
     }),
     look: {
-      skyTop: '#27477f', skyLow: '#ff9d6b', sun: '#ffc08a', sunDir: [0.75, 0.3, -0.5], sunPower: 3,
-      hemi: '#ffc9b0', hemiGround: '#36506e', hemiPower: 1.35, fog: 0.00075,
-      ground: ['#ecd3a0', '#8aa650', '#5f8a4c', '#b59a80'], water: '#17618c', tree: '#3c7043',
-      roof: ['#f4efe4', '#f4efe4', '#4f83b8', '#e7dcc8'], stars: 0.15, snow: false, trees: 800,
+      skyTop: '#3563a4', skyLow: '#f2b98e', sun: '#ffb070', sunDir: [0.78, 0.24, -0.5], sunPower: 4.4,
+      hemi: '#d3b9b8', hemiGround: '#5a5348', hemiPower: 1.0, fog: 0.00045,
+      ground: ['#cdb88c', '#7d7c46', '#525a30', '#9b8a76'], water: '#0f3f58', tree: '#5b6a3c',
+      roof: ['#b5623f', '#a8573a', '#c07a55', '#9c5a42'], stars: 0.1, snow: false, trees: 8000, clouds: 0.47, exposure: 0.8,
     },
     objectives: [
       { type: 'sar', title: 'Denizde tekne ara', x: 20, z: 160, r: 230, n: 3,
@@ -160,20 +194,21 @@ export const MAPS: MapDef[] = [
     },
   },
   {
-    id: 'kanyon', name: 'Kızıl Kanyon', region: 'Çöl platosu, öğle',
+    id: 'kanyon', wind: [4, -4], gust: 0.6, name: 'Kızıl Kanyon', region: 'Çöl platosu, öğle',
     blurb: 'Yüksek mesalar bağı kesiyor, tehlikeli bölgeler yolu kapatıyor. Uçuş hattını iyi seç.',
     lesson: 'Görüş hattı', par: 230, spares: 3, linkRange: 860,
     base: [700, 700], flats: canyonFlats,
     height: withFlats(canyonFlats, (x, z) => {
-      const n = fbm(x / 260 + 3, z / 260);
-      const mesa = smooth(0.5, 0.56, n) * 75 + smooth(0.62, 0.67, n) * 70;
-      return 10 + n * 24 + mesa + fbm(x / 60, z / 60) * 9;
+      const n = fbm(x / 300 + 3, z / 300) + (noise(x / 38, z / 38) - 0.5) * 0.03;
+      const talus = smooth(0.42, 0.52, n) * 22;
+      const mesa = smooth(0.515, 0.55, n) * 72 + smooth(0.6, 0.63, n) * 62;
+      return 6 + n * 24 + talus + mesa + fbm(x / 70, z / 70) * 8;
     }),
     look: {
-      skyTop: '#3b8ec9', skyLow: '#ffd9a0', sun: '#fff1d6', sunDir: [0.35, 0.8, 0.45], sunPower: 3.1,
-      hemi: '#ffe9cf', hemiGround: '#a5552f', hemiPower: 1.3, fog: 0.0007,
-      ground: ['#e3a765', '#d68646', '#b9552f', '#e8b27c'], water: '#3a8a8a', tree: '#6f8a45',
-      roof: ['#ecd2a4', '#dcb07c', '#c98d5c', '#f1e0c0'], stars: 0, snow: false, trees: 350,
+      skyTop: '#2f6bb0', skyLow: '#e3d3bd', sun: '#fff0d6', sunDir: [0.45, 0.62, 0.5], sunPower: 4.6,
+      hemi: '#cfd8e4', hemiGround: '#8a5236', hemiPower: 0.95, fog: 0.0004,
+      ground: ['#c99a6b', '#b5714a', '#8f4a30', '#d8b893'], water: '#3b5a50', tree: '#77784f',
+      roof: ['#c7a27a', '#b98f68', '#d2b48e', '#a97f5c'], stars: 0, snow: false, trees: 2600, clouds: 0.34, exposure: 0.56,
     },
     objectives: [
       { type: 'strike', title: 'Geçidi aç', points: [['radar', 120, -160]],
@@ -196,20 +231,19 @@ export const MAPS: MapDef[] = [
     },
   },
   {
-    id: 'kutup', name: 'Kutup Geçidi', region: 'Dağ geçidi, kutup gecesi',
+    id: 'kutup', wind: [-5, 6], gust: 0.85, name: 'Kutup Geçidi', region: 'Dağ geçidi, kutup gecesi',
     blurb: 'Tipi, dron sürüsü, üç istasyon. Öğrendiğin her şeyi aynı anda kullan.',
     lesson: 'Otonomi', par: 270, spares: 4, linkRange: 760,
     base: [0, 820], flats: arcticFlats,
     height: withFlats(arcticFlats, (x, z) => {
-      const r = 1 - Math.abs(fbm(x / 300, z / 300 + 7) * 2 - 1);
       const pass = smooth(40, 420, Math.abs(x - 90 * Math.sin(z / 300)));
-      return 14 + pass * Math.pow(r, 3) * 260 + fbm(x / 80, z / 80) * 14;
+      return 12 + pass * ridged(x / 400, z / 400 + 7) * 400 + fbm(x / 110, z / 110) * 16;
     }),
     look: {
-      skyTop: '#0b1840', skyLow: '#3d6d94', sun: '#bcd4ff', sunDir: [-0.4, 0.6, -0.6], sunPower: 1.9,
-      hemi: '#8fb4e8', hemiGround: '#46587c', hemiPower: 1.5, fog: 0.00095,
-      ground: ['#a9c3dc', '#dfeaf5', '#c3d4e8', '#7d8fae'], water: '#24507a', tree: '#2c5560',
-      roof: ['#c8463c', '#e9eef5', '#3f6ea5', '#e2b04a'], stars: 1, snow: true, trees: 900,
+      skyTop: '#0a1734', skyLow: '#4f6d8c', sun: '#b9cdf2', sunDir: [-0.45, 0.5, -0.6], sunPower: 2.3,
+      hemi: '#7f9cc8', hemiGround: '#4a566c', hemiPower: 0.9, fog: 0.00062,
+      ground: ['#c3cfdd', '#e4ebf3', '#cfdae8', '#5e636d'], water: '#183550', tree: '#3a4a40',
+      roof: ['#6f3b34', '#55585f', '#4a5a6c', '#7a5a44'], stars: 1, snow: true, trees: 8000, clouds: 0.42, exposure: 0.85,
     },
     objectives: [
       { type: 'sar', title: 'Dağcıları bul', x: -470, z: 190, r: 210, n: 3,

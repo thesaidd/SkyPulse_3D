@@ -2,7 +2,7 @@
 export class GameAudio {
   private ctx: AudioContext | null = null;
   private out!: GainNode;
-  private engine!: { a: OscillatorNode; b: OscillatorNode; f: BiquadFilterNode; g: GainNode };
+  private engine!: { a: OscillatorNode; b: OscillatorNode; f: BiquadFilterNode; g: GainNode; chop: OscillatorNode; wind: GainNode; windF: BiquadFilterNode };
   private noise!: AudioBuffer;
   private lastWarn = 0;
   muted = false;
@@ -25,9 +25,24 @@ export class GameAudio {
     f.type = 'lowpass';
     f.frequency.value = 320;
     g.gain.value = 0;
-    a.connect(f); b.connect(f); f.connect(g).connect(this.out);
-    a.start(); b.start();
-    this.engine = { a, b, f, g };
+    // Pistonlu motor + pervane: iki yakın ton, kanat geçişiyle titreşir; üstüne hava akışı eklenir.
+    const blade = c.createGain(), chop = c.createOscillator(), depth = c.createGain();
+    blade.gain.value = 0.7;
+    chop.type = 'triangle';
+    depth.gain.value = 0.3;
+    chop.connect(depth).connect(blade.gain);
+    a.connect(f); b.connect(f); f.connect(blade).connect(g).connect(this.out);
+    const air = c.createBufferSource(), windF = c.createBiquadFilter(), wind = c.createGain(), rasp = c.createGain();
+    air.buffer = this.noise;
+    air.loop = true;
+    windF.type = 'bandpass';
+    windF.Q.value = 0.5;
+    wind.gain.value = 0;
+    rasp.gain.value = 0.35;
+    air.connect(windF).connect(wind).connect(this.out);
+    air.connect(rasp).connect(f);
+    a.start(); b.start(); chop.start(); air.start();
+    this.engine = { a, b, f, g, chop, wind, windF };
   }
 
   mute(on: boolean): void {
@@ -35,13 +50,17 @@ export class GameAudio {
     if (this.ctx) this.out.gain.setTargetAtTime(on ? 0 : 0.5, this.ctx.currentTime, 0.05);
   }
 
-  flight(speed: number, active: boolean): void {
+  flight(speed: number, active: boolean, bank: number): void {
     if (!this.ctx) return;
     const t = this.ctx.currentTime, k = speed / 58;
-    this.engine.a.frequency.setTargetAtTime(52 * k, t, 0.2);
-    this.engine.b.frequency.setTargetAtTime(105 * k, t, 0.2);
-    this.engine.f.frequency.setTargetAtTime(220 + 190 * k, t, 0.2);
-    this.engine.g.gain.setTargetAtTime(active ? 0.13 : 0, t, 0.25);
+    const load = 1 + Math.abs(bank) * 0.06;
+    this.engine.a.frequency.setTargetAtTime(61 * k * load, t, 0.25);
+    this.engine.b.frequency.setTargetAtTime(92.5 * k * load, t, 0.25);
+    this.engine.chop.frequency.setTargetAtTime(30.5 * k, t, 0.25);
+    this.engine.f.frequency.setTargetAtTime(240 + 230 * k, t, 0.2);
+    this.engine.g.gain.setTargetAtTime(active ? 0.11 : 0, t, 0.25);
+    this.engine.windF.frequency.setTargetAtTime(380 + 420 * k, t, 0.3);
+    this.engine.wind.gain.setTargetAtTime(active ? 0.018 + 0.05 * (k - 0.7) ** 2 + Math.abs(bank) * 0.02 : 0, t, 0.3);
   }
 
   private tone(f0: number, f1: number, dur: number, gain: number, type: OscillatorType = 'sine', delay = 0): void {

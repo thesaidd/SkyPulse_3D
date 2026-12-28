@@ -25,8 +25,8 @@ try {
 function demo(map: MapDef): Game {
   const g = new Game(map);
   const f = map.flats.find((t) => t.town) ?? map.flats[0];
-  Object.assign(g.leader, { x: f.x - 60, z: f.z + 190, y: map.height(f.x, f.z) + 105, hdg: 0.5 });
-  Object.assign(g.wing, { x: g.leader.x + 26, z: g.leader.z + 30, y: g.leader.y, hdg: 0.5 });
+  Object.assign(g.leader, { x: f.x - 60, z: f.z + 190, y: map.height(f.x, f.z) + 85, hdg: 0.5 });
+  Object.assign(g.wing, { x: g.leader.x + 14, z: g.leader.z + 12, y: g.leader.y, hdg: 0.5 });
   g.nextObj = Infinity;
   g.autopilot = true;
   return g;
@@ -44,10 +44,10 @@ const ui: Ui = new Ui(
     start(map, endless) {
       audio.start();
       audio.order();
-      launch(new Game(map, endless));
+      prepare(map, () => launch(new Game(map, endless)));
       if (ui.touch && !document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => undefined);
     },
-    preview(map) { game = demo(map); view.load(map); },
+    preview(map) { prepare(map, () => { game = demo(map); view.load(map); }); },
     command, camera, click: () => { audio.start(); audio.click(); },
     pause(on) { audio.click(); if (on) ui.pause(); else ui.show('play'); },
     menu() { view.menu = true; game = demo(game.map); view.load(game.map); ui.show('menu'); },
@@ -59,6 +59,13 @@ const ui: Ui = new Ui(
   },
   view,
 );
+
+/** Harita kurmak bir an sürer; ekran donmuş görünmesin diye önce bilgi yazısı çizilir. */
+function prepare(map: MapDef, done: () => void): void {
+  if (view.loaded(map)) { done(); return; }
+  ui.busy(true);
+  requestAnimationFrame(() => setTimeout(() => { done(); ui.busy(false); last = performance.now(); }, 30));
+}
 
 function launch(g: Game): void {
   game = g;
@@ -77,8 +84,9 @@ function command(c: Command): void {
 }
 
 function camera(): void {
-  const all: CameraMode[] = ['takip', 'kanat', 'kus'];
+  const all: CameraMode[] = ['takip', 'burun', 'kanat', 'kus'];
   view.mode = all[(all.indexOf(view.mode) + 1) % all.length];
+  ui.flash({ takip: 'Takip kamerası', burun: 'Burun kamerası', kanat: '2. İHA’yı izle', kus: 'Yüksek bakış' }[view.mode]);
   audio.click();
 }
 
@@ -163,13 +171,13 @@ function frame(now: number): void {
   view.render(game, running ? dt : 0, ui.pipRect());
   if (ui.screen === 'play') {
     ui.update(game, dt);
-    audio.flight(game.leader.speed, !game.over);
+    audio.flight(game.leader.speed, !game.over, game.leader.bank);
     if (game.leader.hp < 25 || game.leader.y - game.ground(game.leader.x, game.leader.z) < 20) audio.warn();
     if (endInfo && (ending -= dt) <= 0) { ui.end(game, endInfo.win, endInfo.reason); endInfo = null; }
-  } else audio.flight(50, false);
+  } else audio.flight(50, false, 0);
 }
 
-view.load(MAPS[0]);
 ui.show('menu');
-requestAnimationFrame(frame);
+ui.busy(true);
+requestAnimationFrame(() => setTimeout(() => { view.load(MAPS[0]); ui.busy(false); requestAnimationFrame(frame); }, 30));
 if (import.meta.env.DEV) Object.assign(window, { oyun: { get game() { return game; }, view, ui } });

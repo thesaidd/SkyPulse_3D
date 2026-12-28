@@ -37,6 +37,7 @@ const NOTES: Record<string, [string, string]> = {
   block: ['Görüş hattı kapandı', 'Arada tepe var. Yükselirsen sinyal yeniden geçer.'],
   jam: ['Parazit bölgesi', 'Kule aynı frekansta yayın yapıyor. Bağ kalitesi düşer, emirler gecikir.'],
   chain: ['Neden 2. İHA doğrudan üsse bağlı değil?', 'Tek muhatap olunca üs sadeleşir, 2. İHA uzakta da çalışır. Bedeli: lider kritik halkadır.'],
+  battery: ['Pil ve otonom karar', '2. İHA pilini kendi izler. Yüzde 18’de işi bırakıp ikmale döner, sonra kaldığı yerden sürer.'],
   auto: ['2. İHA artık otonom', 'Emri aldı, rotasını kendi çizdi. Sen bu sırada başka işe bakabilirsin.'],
 };
 
@@ -74,16 +75,16 @@ export class Ui {
   <div class="tl"><div id="obj"><h2></h2><p></p><div class="bar"><i></i></div></div><div id="radio" aria-live="polite"></div></div>
   <div id="chain"><div class="n us">Üs</div><div class="l a"><i></i><b></b></div><div class="n one">1</div><div class="l b"><i></i><b></b></div><div class="n two">2</div></div>
   <div class="tr"><div class="tools">${[['b-map', 'map', 'Taktik harita (M)'], ['b-cam', 'cam', 'Kamera (C)'], ['b-auto', 'auto', 'Otomatik pilot (P)'], ['b-pause', 'pause', 'Duraklat (Esc)']].map(([id, i, t]) => `<button id="${id}" title="${t}" aria-label="${t}">${icon(i)}</button>`).join('')}</div>
-    <canvas id="mini" width="320" height="320"></canvas><div id="pip"><span>2. İHA kamerası</span></div></div>
+    <canvas id="mini" width="320" height="320"></canvas><div id="pip"><b></b><em></em><span>2. İHA kamerası</span></div></div>
   <div id="warn"></div>
   <div id="note" hidden><b></b><p></p></div>
   <div id="hint"></div>
-  <div id="tele"><div><span>Lider sağlığı</span><div class="bar hp"><i></i></div></div><dl><div><dt>Hız</dt><dd id="t-s"></dd></div><div><dt>İrtifa</dt><dd id="t-a"></dd></div><div><dt>Paket</dt><dd id="t-p"></dd></div><div><dt>Yedek</dt><dd id="t-y"></dd></div></dl></div>
+  <div id="tele"><canvas id="horizon" width="192" height="192"></canvas><div class="gov"><span>Lider gövdesi</span><div class="bar hp"><i></i></div></div><dl><div><dt>Hız</dt><dd id="t-s"></dd></div><div><dt>İrtifa</dt><dd id="t-a"></dd></div><div class="opt"><dt>Rota</dt><dd id="t-r"></dd></div><div class="opt"><dt>Rüzgâr</dt><dd id="t-w"></dd></div><div><dt>2. pil</dt><dd id="t-b"></dd></div><div><dt>Paket</dt><dd id="t-p"></dd></div><div><dt>Yedek</dt><dd id="t-y"></dd></div></dl></div>
   <div id="cmds">${CMDS.map((c, i) => `<button data-c="${c}">${icon(c)}<span>${COMMAND_NAME[c]}</span><kbd>${i + 1}</kbd></button>`).join('')}<button id="b-target">${icon('next')}<span>Hedef seç</span><kbd>Tab</kbd></button></div>
   <div id="stick"><i></i></div><button id="boost" aria-label="Hızlan">${icon('boost')}</button>
 </section>
-<section id="sheet" class="screen" hidden></section>`;
-    this.$('.maps').innerHTML = MAPS.map((m, i) => `<button role="option" data-m="${i}" style="--c1:${m.look.skyTop};--c2:${m.look.skyLow};--c3:${m.look.ground[1]};--c4:${m.look.ground[2]}"><i></i><strong>${m.name}</strong><small>${m.region}</small><span class="stars"></span></button>`).join('');
+<section id="sheet" class="screen" hidden></section><div id="busy" hidden>Harita hazırlanıyor</div>`;
+    this.$('.maps').innerHTML = MAPS.map((m, i) => `<button role="option" data-m="${i}" style="background-image:linear-gradient(transparent 30%, rgba(6, 20, 28, 0.86)), url(./oyun/${m.id}.jpg)"><strong>${m.name}</strong><small>${m.region}</small><span class="stars"></span></button>`).join('');
     this.root.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest('button');
       if (!b) return;
@@ -114,6 +115,13 @@ export class Ui {
     }
     this.pick(0);
   }
+
+  private flashText = '';
+  private flashEnd = 0;
+  /** İpucu satırında kısa süreli bilgi. */
+  flash(text: string): void { this.flashText = text; this.flashEnd = performance.now() + 1600; }
+
+  busy(on: boolean): void { this.$('#busy').hidden = !on; }
 
   get stick() { return this.$('#stick'); }
   get boost() { return this.$('#boost'); }
@@ -204,8 +212,17 @@ export class Ui {
     this.$('#chain .two').classList.toggle('gone', !g.wingAlive);
     this.$('#pip').hidden = !g.wingAlive || !this.view.pip;
 
-    this.$('#t-s').textContent = `${Math.round(l.speed * 1.9)} km/sa`;
+    this.$('#t-s').textContent = `${Math.round(l.speed * 3.6)} km/sa`;
     this.$('#t-a').textContent = `${Math.round(l.y - g.ground(l.x, l.z))} m`;
+    const deg = (a: number) => (Math.round((a * 180) / Math.PI) + 360) % 360;
+    this.$('#t-r').textContent = `${String(deg(l.hdg)).padStart(3, '0')}°`;
+    const [wx, wz] = g.map.wind;
+    // Rüzgâr geldiği yönle söylenir; ok, liderin burnuna göre nereye ittiğini gösterir.
+    this.$('#t-w').innerHTML = `<i style="transform:rotate(${Math.atan2(wx, -wz) - l.hdg}rad)">↑</i> ${Math.round(Math.hypot(wx, wz) * 3.6)}`;
+    this.$('#t-b').textContent = g.wingAlive ? `%${Math.round(g.battery)}` : 'yok';
+    this.$('#t-b').classList.toggle('low', g.battery < 30);
+    if (!this.touch) this.horizon(l.bank, l.pitch);
+    if (g.wingAlive) this.$('#pip em').textContent = `${String(deg(g.wing.hdg)).padStart(3, '0')}°  ${Math.round(g.wing.y - g.ground(g.wing.x, g.wing.z))} m`;
     this.$('#t-p').textContent = String(g.packs);
     this.$('#t-y').textContent = String(g.spares);
     this.$('.hp i').style.width = `${Math.max(0, l.hp)}%`;
@@ -244,6 +261,7 @@ export class Ui {
     this.root.classList.toggle('danger', danger || l.hp < 25);
 
     if (g.wingAlive && g.time > 6) {
+      if (g.battery < 20 && g.mode === 'base') this.note('battery');
       if (g.linkWing < 0.3) {
         const jam = g.targets.some((t) => t.kind === 'jammer' && !t.done && Math.min(Math.hypot(t.x - l.x, t.z - l.z), Math.hypot(t.x - g.wing.x, t.z - g.wing.z)) < 400);
         this.note(jam ? 'jam' : g.blocked ? 'block' : 'range');
@@ -253,7 +271,40 @@ export class Ui {
     this.drawMap(this.$<HTMLCanvasElement>('#mini'), g, 520, true);
   }
 
+  /** Yapay ufuk: gökyüzü ve yer, yunuslama çizgileri, yatış ölçeği. */
+  private horizon(bank: number, pitch: number): void {
+    const c = this.$<HTMLCanvasElement>('#horizon').getContext('2d')!, R = 96, k = 150;
+    c.save();
+    c.clearRect(0, 0, 192, 192);
+    c.beginPath(); c.arc(R, R, R - 3, 0, 7); c.clip();
+    c.translate(R, R);
+    c.rotate(-bank);
+    c.translate(0, pitch * k);
+    c.fillStyle = '#3f7fb4'; c.fillRect(-200, -300, 400, 300);
+    c.fillStyle = '#6b4c30'; c.fillRect(-200, 0, 400, 300);
+    c.strokeStyle = c.fillStyle = '#fff';
+    c.lineWidth = 3;
+    c.beginPath(); c.moveTo(-200, 0); c.lineTo(200, 0); c.stroke();
+    c.lineWidth = 2;
+    c.font = '600 15px sans-serif';
+    for (const d of [-20, -10, 10, 20]) { const y = (-d * Math.PI * k) / 180, w = d % 20 ? 18 : 30; c.beginPath(); c.moveTo(-w, y); c.lineTo(w, y); c.stroke(); c.fillText(String(Math.abs(d)), w + 5, y + 5); }
+    c.restore();
+    c.save();
+    c.translate(R, R);
+    c.strokeStyle = '#ffd23f';
+    c.lineWidth = 5;
+    c.beginPath(); c.moveTo(-46, 0); c.lineTo(-18, 0); c.lineTo(-9, 9); c.moveTo(46, 0); c.lineTo(18, 0); c.lineTo(9, 9); c.stroke();
+    c.strokeStyle = '#fff';
+    c.lineWidth = 3;
+    for (const d of [-60, -30, 0, 30, 60]) { const a = ((d - 90) * Math.PI) / 180; c.beginPath(); c.moveTo(Math.cos(a) * 91, Math.sin(a) * 91); c.lineTo(Math.cos(a) * 80, Math.sin(a) * 80); c.stroke(); }
+    c.rotate(-bank);
+    c.fillStyle = '#ffd23f';
+    c.beginPath(); c.moveTo(0, -80); c.lineTo(-7, -66); c.lineTo(7, -66); c.fill();
+    c.restore();
+  }
+
   private hint(g: Game, sug: Command | null, current: Command): string {
+    if (performance.now() < this.flashEnd) return this.flashText;
     if (!g.wingAlive) return g.respawn > 0 ? 'Yeni 2. İHA üsten kalkıyor' : 'Yedek İHA kalmadı';
     if (g.queue) return g.queue.eta < 0 ? 'Emir sırada: bağ kurmak için yaklaş ya da yüksel' : 'Emir 2. İHA’ya gidiyor';
     const key = sug ? (this.touch ? '' : ` (${CMDS.indexOf(sug) + 1})`) : '';
